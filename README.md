@@ -1,6 +1,6 @@
-# K2 Pulse · 厦门 BRT 快2线到站采集与预计用时 LED 展示板
+# XiamenBRT_Predition · 厦门 BRT 快2线到站采集与预计用时 LED 展示板
 
-> **K2** 指厦门 BRT 快 2 线（第一码头 ⇄ 同安枢纽站，共 34 站），**Pulse** 取“脉搏”——把每一段区间运行、每一次站台开关门的真实节奏记录下来，再用自己的实测数据推算后续各站的到站时间。
+> **XiamenBRT_Predition** 是一个面向厦门 BRT 快 2 线（第一码头 ⇄ 同安枢纽站，共 34 站）的到站用时预测项目：把每一段区间运行、每一次站台开关门的真实节奏记录下来，再用自己的实测数据推算后续各站的到站时间。
 
 一个零依赖的双页面小工具：**手机端点按采集，电脑大屏实时看 ETA**。数据全部落在你电脑上的一个 CSV 文件里，不上传任何服务器。
 
@@ -8,6 +8,7 @@
 ![Frontend](https://img.shields.io/badge/Frontend-Vanilla%20JS-F7DF1E?logo=javascript&logoColor=black)
 ![Storage](https://img.shields.io/badge/Storage-CSV-217346)
 ![Deps](https://img.shields.io/badge/dependencies-0-brightgreen)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 ![线路网图与预计到站用时展示板](docs/screenshots/board.png)
 
@@ -25,12 +26,13 @@
 - [自定义](#自定义)
 - [已知限制](#已知限制)
 - [免责声明](#免责声明)
+- [许可证](#许可证)
 
 ## 它是什么
 
 坐公交/BRT 时，站牌上的“还有几分钟”常常不准，而每条线路、每个时段、每个区间的真实耗时其实差异很大。
 
-**K2 Pulse** 把这件事拆成两步：
+**XiamenBRT_Predition** 把这件事拆成两步：
 
 1. **到站采集**（`/`）：上车后打开手机页面，车辆关门起步时点一下、到站开门时点一下。工具会用绝对时间自动算出每个**区间运行**耗时和每个**站台停留**耗时，实时追加写入本地 CSV。
 2. **LED 展示板**（`/board`）：大屏页面每隔 3 秒读取 CSV，按实测样本的平均值，在 34 站的线路网图上标出每一段的运行用时、每一站的开关门用时、以及到达每一站的累计用时和预计时刻。点击任意站点，还能把它设为出发站，重新推算后续所有站点的 ETA。
@@ -252,7 +254,7 @@ curl -O http://127.0.0.1:8765/api/records.csv
 ## 项目结构
 
 ```text
-brt-k2/
+XiamenBRT_Predition/
 ├── server.py                  # 本地服务：静态托管 + CSV 读写 API（仅标准库）
 ├── local-sdk.js               # 适配层：把页面的 database.query / addRecord 转发到本机 HTTP
 ├── BRT快2线到站采集.html       # 到站采集页（移动端优先，单文件 HTML+CSS+JS）
@@ -263,6 +265,7 @@ brt-k2/
 │   ├── brt_k2_records.csv     # 唯一数据源（自带演示数据）
 │   └── backup/                # 本地备份（已加入 .gitignore）
 ├── docs/screenshots/          # README 截图
+├── LICENSE                    # MIT 许可证
 └── README.md
 ```
 
@@ -291,3 +294,11 @@ brt-k2/
 ## 免责声明
 
 本项目为个人独立作品，与厦门公交集团、厦门 BRT 运营方无任何关联，也不是官方到站查询工具。所有预计时间均由个人采样数据推算，仅供学习、记录与参考，实际运营信息请以官方渠道为准。
+
+## 许可证
+
+本项目基于 [MIT License](LICENSE) 开源，你可以自由使用、修改、分发和商用，唯一要求是保留版权声明与许可声明。
+
+```text
+MIT License · Copyright (c) 2026 Yexiao
+```

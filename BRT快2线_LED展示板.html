@@ -1,0 +1,894 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>厦门 BRT 快2线 · 预计到站用时 LED 展示板</title>
+<style>
+:root{
+  --bg:#06080c; --panel:#0b0f16; --line:#1d2634;
+  --amber:#ffb000; --amber-hot:#ffd15c; --amber-dim:#8a5f10;
+  --green:#39e6a0; --red:#ff5d5d; --ink:#e7edf7; --muted:#728199;
+  --led-glow:0 0 10px rgba(255,176,0,.45), 0 0 26px rgba(255,176,0,.16);
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{
+  background:radial-gradient(1200px 600px at 50% -10%,#15202e 0%,var(--bg) 65%);
+  color:var(--ink);min-height:100vh;
+  font-family:"PingFang SC","Microsoft YaHei","Hiragino Sans GB",system-ui,sans-serif;
+  -webkit-font-smoothing:antialiased;
+}
+.mono{font-family:ui-monospace,"SFMono-Regular","Cascadia Mono","Consolas","Courier New",monospace;font-variant-numeric:tabular-nums}
+.wrap{max-width:1860px;margin:0 auto;padding:14px 20px 34px}
+
+/* ---------- 顶栏 ---------- */
+.top{
+  display:flex;align-items:center;gap:16px;flex-wrap:wrap;
+  background:linear-gradient(180deg,#121926,#0b1018);
+  border:1px solid var(--line);border-radius:14px;padding:12px 18px;
+  box-shadow:0 8px 30px rgba(0,0,0,.4);
+}
+.brand{display:flex;align-items:center;gap:12px;min-width:0}
+.k2{
+  flex:none;width:46px;height:46px;border-radius:11px;
+  background:linear-gradient(145deg,#ffb000,#d97a00);color:#161005;
+  display:flex;align-items:center;justify-content:center;
+  font-weight:900;font-size:17px;letter-spacing:-1px;
+  box-shadow:0 0 22px rgba(255,176,0,.35);
+}
+.brand h1{margin:0;font-size:17px;font-weight:800;letter-spacing:.4px;white-space:nowrap}
+.brand .sub{margin:3px 0 0;font-size:11.5px;color:var(--muted);letter-spacing:.5px}
+.spacer{flex:1}
+.dirseg{display:flex;gap:6px;background:#080c12;padding:4px;border-radius:10px;border:1px solid var(--line)}
+.dirseg button{
+  border:0;background:transparent;color:var(--muted);font-size:12.5px;font-weight:700;
+  padding:8px 14px;border-radius:7px;cursor:pointer;white-space:nowrap;
+}
+.dirseg button.on{background:#ffb000;color:#1a1204;box-shadow:0 0 14px rgba(255,176,0,.35)}
+.clock{font-size:22px;font-weight:800;color:var(--amber);text-shadow:var(--led-glow);padding:0 8px;letter-spacing:1px}
+.tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.btn{
+  border:1px solid #2b3648;background:#141c29;color:#c4d0e2;
+  font-size:12px;font-weight:600;padding:8px 12px;border-radius:8px;cursor:pointer;white-space:nowrap;
+}
+.btn:hover{border-color:var(--amber-dim);color:var(--amber-hot)}
+.btn.on{color:var(--green);border-color:#1d6b4e;background:#0d231b}
+.sync{
+  display:flex;align-items:center;gap:7px;font-size:11.5px;color:var(--muted);
+  background:#080c12;border:1px solid var(--line);border-radius:8px;padding:7px 11px;
+}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--green);box-shadow:0 0 9px var(--green)}
+.sync.off .dot{background:var(--red);box-shadow:0 0 9px var(--red)}
+
+/* ---------- LED 面板 ---------- */
+.led{
+  margin-top:14px;background:#05070a;border:2px solid #1d2634;border-radius:16px;
+  padding:14px 16px 16px;position:relative;overflow:hidden;
+  box-shadow:inset 0 0 70px rgba(255,176,0,.035),0 18px 50px rgba(0,0,0,.55);
+}
+.led::before{
+  content:"";position:absolute;inset:0;pointer-events:none;opacity:.22;
+  background-image:radial-gradient(rgba(255,255,255,.08) .7px,transparent .7px);
+  background-size:4px 4px;
+}
+.led-head{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;
+  position:relative;z-index:1;padding:0 4px 10px;border-bottom:1px solid #18202c;
+}
+.led-title{display:flex;align-items:center;gap:10px;font-size:13px;font-weight:800;color:var(--amber);letter-spacing:1px;text-shadow:var(--led-glow)}
+.led-title .tag{font-size:10px;color:#0d0a04;background:var(--amber);padding:2px 7px;border-radius:4px;letter-spacing:0}
+.legend{display:flex;align-items:center;gap:14px;font-size:11px;color:var(--muted);flex-wrap:wrap}
+.legend span{display:inline-flex;align-items:center;gap:5px}
+.lg-dot{width:9px;height:9px;border-radius:50%;display:inline-block}
+.mapscroll{overflow-x:auto;position:relative;z-index:1;padding:6px 0 2px}
+#map{display:block;width:100%;min-width:1180px;height:auto}
+
+/* 线路与站点 */
+.track{fill:none;stroke:#7a4b08;stroke-width:9;stroke-linecap:round;stroke-linejoin:round}
+.track-glow{fill:none;stroke:rgba(255,176,0,.16);stroke-width:19;stroke-linecap:round;stroke-linejoin:round}
+.track-dim{fill:none;stroke:#252d3a;stroke-width:7;stroke-linecap:round;stroke-linejoin:round}
+.track-live{fill:none;stroke:var(--amber);stroke-width:5;stroke-linecap:round;stroke-linejoin:round;
+  filter:drop-shadow(0 0 7px rgba(255,176,0,.65))}
+.rowtag{fill:#a27a38;font-size:11px;letter-spacing:1.5px;font-weight:700}
+.rowtag.out{fill:#5b9dbd}
+.zone-in{fill:rgba(255,176,0,.045);stroke:rgba(255,176,0,.18);stroke-width:1}
+.zone-out{fill:rgba(79,209,232,.045);stroke:rgba(79,209,232,.18);stroke-width:1}
+.divider{stroke:#4fd1e8;stroke-width:2;stroke-dasharray:6 5;opacity:.85}
+.divider-cap{fill:#4fd1e8}
+.divider-tag{fill:#4fd1e8;font-size:10px;font-weight:800;text-anchor:middle;letter-spacing:.5px}
+
+.node{cursor:pointer}
+.node .hit{fill:transparent}
+.node .ring{fill:#0b1018;stroke:#ffb000;stroke-width:2.4}
+.node .ring2{fill:none;stroke:#ffd15c;stroke-width:1.2;opacity:.55}
+.node .time{fill:var(--amber-hot);font-size:13px;font-weight:800;text-anchor:middle;dominant-baseline:central;
+  font-family:ui-monospace,Consolas,monospace;text-shadow:0 0 7px rgba(255,176,0,.55)}
+.node .label{fill:#c8d4e6;font-size:12.5px;font-weight:600;text-anchor:middle;paint-order:stroke;stroke:#06080c;stroke-width:3px;stroke-linejoin:round}
+.node:hover .ring{stroke:#fff2c2;stroke-width:3.4}
+.node:hover .label{fill:#ffe08a;font-weight:800}
+.node.selected .ring{fill:#3a2605;stroke:#fff2c2;stroke-width:3.4}
+.node.selected .ring2{stroke:#ffe08a;opacity:1;stroke-width:1.6}
+.node.selected .label{fill:#ffe08a;font-weight:800}
+.node .startbadge{fill:#ffb000;font-size:10px;font-weight:800;text-anchor:middle}
+
+/* 选中站之前的站点：变灰、不显示时间 */
+.node.pre .ring{fill:#0a0d12;stroke:#384252;stroke-width:1.6}
+.node.pre .ring2{display:none}
+.node.pre .dot{fill:#566174}
+.node.pre .label{fill:#424d5e;font-weight:500}
+.node.pre:hover .ring{stroke:#6d7b90}
+.node.pre:hover .label{fill:#7e8da2}
+
+/* 开关门（站台停留）标签 —— 圆圈上方 */
+.dwell{cursor:help}
+.dwell .pill{fill:#171308;stroke:#8a5f10;stroke-width:1}
+.dwell .txt{fill:#c99a44;font-size:9.5px;font-weight:700;text-anchor:middle;dominant-baseline:central;
+  font-family:ui-monospace,Consolas,monospace}
+.dwell:hover .pill{stroke:#ffd15c;fill:#2a1d07}
+.dwell:hover .txt{fill:#ffe08a}
+
+/* 区间运行时间 —— 站点之间的横线上 */
+.seg{cursor:help}
+.seg .pill{fill:#0d1119;stroke:#a66e13;stroke-width:1.3}
+.seg .txt{fill:var(--amber-hot);font-size:11px;font-weight:800;text-anchor:middle;dominant-baseline:central;
+  font-family:ui-monospace,Consolas,monospace}
+.seg.rev .pill{stroke:#b98b3d;stroke-dasharray:3 2}
+.seg.avg .pill{stroke:#4d5a6e;stroke-dasharray:2 2}
+.seg.avg .txt{fill:#9aa8bd}
+.seg.cross .pill{stroke:#4fd1e8;stroke-width:1.8;fill:#0b1c24}
+.seg.cross .txt{fill:#9deeff}
+.seg:hover .pill{stroke:#fff0b8;fill:#2a1c04}
+.seg.cross:hover .pill{stroke:#d6f9ff;fill:#123542}
+
+/* ---------- 大屏预计到站列表 ---------- */
+.board{margin-top:14px;display:grid;grid-template-columns:340px 1fr;gap:14px;position:relative;z-index:1}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+.panel h2{
+  margin:0 0 10px;font-size:12px;color:var(--muted);letter-spacing:1px;font-weight:700;
+  display:flex;justify-content:space-between;align-items:center;gap:8px;
+}
+.bigstation{font-size:26px;font-weight:900;color:var(--amber-hot);text-shadow:var(--led-glow);margin:2px 0 2px;line-height:1.25}
+.bigsub{font-size:12px;color:var(--muted);margin:0 0 14px;line-height:1.5}
+.bignum{font-size:44px;font-weight:900;color:var(--amber);text-shadow:var(--led-glow);letter-spacing:-1px;line-height:1.1}
+.bignum small{font-size:15px;font-weight:700;color:var(--amber-dim);margin-left:4px}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:8px 12px;font-size:12px;margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+.kv .k{color:var(--muted)}
+.kv .v{color:var(--ink);text-align:right;font-weight:700}
+.act{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
+.act .btn{flex:1;text-align:center}
+.tblwrap{max-height:420px;overflow:auto;border:1px solid #18202c;border-radius:10px;background:#05070a}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+thead th{
+  position:sticky;top:0;background:#0e141e;color:var(--muted);font-size:11px;font-weight:700;
+  text-align:left;padding:9px 12px;border-bottom:1px solid var(--line);letter-spacing:.6px;z-index:1;white-space:nowrap;
+}
+tbody td{padding:9px 12px;border-bottom:1px solid #131a24;color:#c3d0e2}
+tbody tr{cursor:pointer}
+tbody tr:hover{background:#141c28}
+tbody tr.from{background:#241a08}
+tbody tr.from td{color:var(--amber-hot);font-weight:800}
+td.eta{color:var(--amber);font-weight:800;font-size:15px;text-shadow:0 0 8px rgba(255,176,0,.3);white-space:nowrap}
+td.clock{color:#7ee6bc;font-weight:700;white-space:nowrap}
+td.small{color:var(--muted);font-size:11px;white-space:nowrap}
+td.dwellc{color:#c99a44;font-size:11.5px;white-space:nowrap}
+.zone-badge{display:inline-block;margin-left:8px;padding:1px 6px;border-radius:4px;font-size:10px;font-weight:700;vertical-align:1px}
+.zone-badge.in{color:#ffb000;background:rgba(255,176,0,.12);border:1px solid rgba(255,176,0,.32)}
+.zone-badge.out{color:#7fdcf2;background:rgba(79,209,232,.12);border:1px solid rgba(79,209,232,.32)}
+
+/* ---------- 悬浮详情 ---------- */
+#tip{
+  position:fixed;z-index:99;pointer-events:none;display:none;max-width:420px;min-width:260px;
+  background:rgba(10,14,21,.97);border:1px solid #6b4a12;border-radius:11px;
+  box-shadow:0 16px 44px rgba(0,0,0,.7);
+  padding:12px 14px;backdrop-filter:blur(6px);
+}
+#tip .tname{font-size:15px;font-weight:800;color:var(--amber-hot);margin-bottom:3px}
+#tip .tsub{font-size:11px;color:var(--muted);margin-bottom:9px}
+#tip .tstat{font-size:11.5px;color:#7ee6bc;background:#0c2019;border:1px solid #1c5a42;border-radius:6px;padding:6px 9px;margin-bottom:9px;line-height:1.6}
+#tip .tlist{max-height:250px;overflow:hidden}
+#tip .rec{display:flex;justify-content:space-between;gap:12px;padding:5px 0;border-top:1px solid #1c2432;font-size:12px}
+#tip .rec:first-child{border-top:0}
+#tip .rdate{color:var(--amber);font-weight:700;white-space:nowrap;font-family:ui-monospace,Consolas,monospace}
+#tip .rdesc{color:var(--muted);font-size:10.5px;margin-left:auto;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:200px}
+#tip .more{font-size:10.5px;color:var(--muted);margin-top:6px;text-align:right}
+.foot{margin-top:12px;font-size:11px;color:#566476;text-align:center;line-height:1.7}
+@media(max-width:1050px){.board{grid-template-columns:1fr}}
+@media(max-width:720px){.wrap{padding:10px 10px 26px}.clock{font-size:18px}.brand h1{font-size:15px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="top">
+    <div class="brand">
+      <div class="k2">快2</div>
+      <div>
+        <h1>厦门 BRT 快2线 · 预计到站用时 LED</h1>
+        <p class="sub">第一码头 ⇄ 同安枢纽站 · 34 站 · 基于实采数据动态计算</p>
+      </div>
+    </div>
+    <div class="spacer"></div>
+    <div class="dirseg" id="dirSeg">
+      <button type="button" data-dir="to_tongan" class="on">开往 同安枢纽站 ▶</button>
+      <button type="button" data-dir="to_first">◀ 开往 第一码头</button>
+    </div>
+    <div class="clock mono" id="clock">--:--:--</div>
+    <div class="tools">
+      <div class="sync" id="sync"><span class="dot"></span><span id="syncText">连接中…</span></div>
+      <button class="btn on" id="autoBtn" type="button">实时同步 开</button>
+      <button class="btn" id="refreshBtn" type="button">立即刷新</button>
+      <button class="btn" id="importBtn" type="button">导入 CSV</button>
+      <input type="file" id="csvFile" accept=".csv,text/csv" hidden>
+    </div>
+  </header>
+
+  <section class="led">
+    <div class="led-head">
+      <div class="led-title"><span class="tag">LINE 02</span><span id="ledTitle">快2线 · 线路网图与预计到站用时</span></div>
+      <div class="legend">
+        <span><i class="lg-dot" style="background:#ffb000"></i>站圆圈＝累计到达用时</span>
+        <span><i class="lg-dot" style="background:#c99a44"></i>圆圈上方＝开关门用时</span>
+        <span><i class="lg-dot" style="background:#7a4b08"></i>站间横线＝区间运行用时</span>
+        <span style="color:#4fd1e8">┆ 岛内 / 岛外 分界：T4候机楼 — 凤林</span>
+        <span style="color:#7ee6bc">点击站点设为出发站</span>
+      </div>
+    </div>
+    <div class="mapscroll">
+      <svg id="map" viewBox="0 0 1640 660" role="img" aria-label="厦门BRT快2线线路网图"></svg>
+    </div>
+  </section>
+
+  <section class="board">
+    <div class="panel">
+      <h2><span>出发站 / 预计总用时</span><span id="sampleBadge" class="mono">0 条</span></h2>
+      <div class="bigstation" id="selName">未选择出发站</div>
+      <p class="bigsub" id="selSub">点击线路图上的任意站点，即可从该站计算到达后续各站的用时</p>
+      <div class="bignum mono" id="totalTime">--<small>分秒</small></div>
+      <div class="kv">
+        <span class="k">运行方向</span><span class="v" id="kvDir">—</span>
+        <span class="k">后续站数</span><span class="v" id="kvStops">—</span>
+        <span class="k">预计到达终点</span><span class="v mono" id="kvArrive">—</span>
+        <span class="k">数据来源</span><span class="v" id="kvSource">—</span>
+        <span class="k">最近更新</span><span class="v mono" id="kvSync">—</span>
+      </div>
+      <div class="act">
+        <button class="btn" id="clearBtn" type="button">清除选站</button>
+        <button class="btn" id="collectBtn" type="button">打开采集页 ↗</button>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2><span id="listTitle">预计到站用时 · 全线概览</span><span style="color:#566476">悬停任一时间查看明细 · 点击站点设为出发站</span></h2>
+      <div class="tblwrap">
+        <table>
+          <thead><tr>
+            <th style="width:54px">站序</th>
+            <th>站名</th>
+            <th style="width:130px">累计到达</th>
+            <th style="width:100px">预计时刻</th>
+            <th style="width:120px">开关门用时</th>
+            <th style="width:130px">至下站区间</th>
+            <th style="width:90px">历史样本</th>
+          </tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <p class="foot">站圆圈内为从出发站累计到该站的预计用时；圆圈上方为该站开关门（站台停留）用时；站间横线上为两站之间的区间运行用时。第一码头～T4候机楼为岛内段，凤林～同安枢纽站为岛外段，两站之间为岛内 / 岛外分界（跨海区间）。全部时间按实采均值动态计算，每 3 秒自动同步。</p>
+</div>
+
+<div id="tip"></div>
+
+<script>
+/* ================= 线路定义 ================= */
+var UP = [
+  "第一码头","开禾路口","思北","斗西路","二市","文灶","金榜公园","火车站",
+  "莲坂","龙山桥","卧龙晓城","东芳山庄","蔡塘","金山","市政务服务中心",
+  "双十中学","县后","高崎机场","T4候机楼","凤林","东安","后田","东亭",
+  "美峰","蔡店","潘涂","滨海新城(西柯)枢纽站","官浔","轻工食品园","四口圳",
+  "工业集中区","第三医院","城南","同安枢纽站"
+];
+var DIR_NAME = { to_tongan: "开往 同安枢纽站", to_first: "开往 第一码头" };
+var DIR_FROM_DATA = { "开往 同安枢纽站": "to_tongan", "开往 第一码头": "to_first" };
+
+var state = { dir: "to_tongan", selected: null, auto: true };
+var records = [], overlay = [], stats = null, lastSync = null, loading = false, lastSig = "";
+
+/* ================= 工具函数 ================= */
+function $(id){ return document.getElementById(id); }
+function pad(n){ return (n < 10 ? "0" : "") + n; }
+function round1(x){ return Math.round(x * 10) / 10; }
+function fmtMMSS(sec){
+  if (sec == null || !isFinite(sec)) return "--:--";
+  var t = Math.max(0, Math.round(sec));
+  return pad(Math.floor(t / 60)) + ":" + pad(t % 60);
+}
+function fmtCN(sec){
+  if (sec == null || !isFinite(sec)) return "—";
+  var t = Math.max(0, Math.round(sec));
+  return Math.floor(t / 60) + "分钟" + pad(t % 60) + "秒";
+}
+function fmtShort(sec){
+  if (sec == null || !isFinite(sec)) return "—";
+  var t = Math.max(0, Math.round(sec));
+  return Math.floor(t / 60) + "分" + pad(t % 60) + "秒";
+}
+function dateText(d){
+  if (!d) return "未知日期";
+  var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d);
+  return m ? (parseInt(m[2], 10) + "月" + parseInt(m[3], 10) + "日") : d;
+}
+function clockText(ts){
+  var d = new Date(ts);
+  return pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds());
+}
+function timeText(ts){
+  var d = new Date(ts);
+  return d.getFullYear() + "-" + pad(d.getMonth()+1) + "-" + pad(d.getDate()) + " " +
+         pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds());
+}
+function num(v){
+  if (v == null || v === "") return null;
+  var x = parseFloat(v);
+  return isFinite(x) ? x : null;
+}
+function stations(dir){ return dir === "to_tongan" ? UP : UP.slice().reverse(); }
+/* state.selected 始终以「第一码头→同安枢纽站」的下标存储 */
+function orderIdx(dir, upIdx){ return upIdx == null ? null : (dir === "to_tongan" ? upIdx : UP.length - 1 - upIdx); }
+function upIdxOf(dir, idx){ return dir === "to_tongan" ? idx : UP.length - 1 - idx; }
+function apiBase(){ return (location.protocol === "http:" || location.protocol === "https:") ? "" : "http://127.0.0.1:8765"; }
+function mean(arr){
+  if (!arr.length) return null;
+  var s = 0; for (var i=0;i<arr.length;i++) s += arr[i];
+  return s / arr.length;
+}
+function uniqKey(r){ return [r.batch, r.seq, r.type, r.from, r.to, r.start, r.end, r.sec].join("|"); }
+
+/* ================= 数据读取（实时同步） ================= */
+function parseDur(s){
+  if (!s) return null;
+  var m = /^(\d+):(\d+(?:\.\d+)?)$/.exec(String(s).trim());
+  return m ? parseInt(m[1],10)*60 + parseFloat(m[2]) : null;
+}
+function inferDir(from, to){
+  var a = UP.indexOf(from), b = UP.indexOf(to);
+  if (a < 0 || b < 0) return null;
+  return b === a + 1 ? "to_tongan" : (b === a - 1 ? "to_first" : null);
+}
+function normalize(row){
+  var sec = num(row["时长秒"]);
+  if (sec == null) sec = parseDur(row["时长"]);
+  if (sec == null) return null;
+  var from = String(row["起始站"] || "").trim();
+  var to = String(row["目标站"] || "").trim();
+  if (!from || !to) return null;
+  var start = String(row["开始时间"] || "").trim();
+  var end = String(row["结束时间"] || "").trim();
+  var dir = DIR_FROM_DATA[String(row["方向"] || "").trim()] || inferDir(from, to);
+  return {
+    batch: String(row["批次"] || ""), seq: num(row["序号"]),
+    type: String(row["类型"] || "区间运行").trim(), dir: dir,
+    from: from, to: to, start: start, end: end,
+    date: (start || end).slice(0, 10), sec: sec,
+    dur: String(row["时长"] || fmtMMSS(sec))
+  };
+}
+function loadAll(startCursor, acc, guard){
+  acc = acc || []; guard = guard || 0;
+  if (guard > 100) return Promise.resolve(acc);
+  return fetch(apiBase() + "/api/records?pageSize=200&startCursor=" + encodeURIComponent(startCursor || "0"))
+    .then(function(r){ if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+    .then(function(r){
+      var rows = (r && r.results) || [];
+      acc = acc.concat(rows);
+      if (r && r.hasMore && r.nextCursor && r.nextCursor !== startCursor && rows.length){
+        return loadAll(r.nextCursor, acc, guard + 1);
+      }
+      return acc;
+    });
+}
+function syncData(){
+  if (loading) return;
+  loading = true;
+  loadAll().then(function(raw){
+    var list = [], seen = {};
+    raw.concat(overlay).forEach(function(row){
+      var n = normalize(row);
+      if (!n) return;
+      var k = uniqKey(n);
+      if (seen[k]) return;
+      seen[k] = 1; list.push(n);
+    });
+    records = list;
+    stats = buildStats(records);
+    var sig = records.length + "@" + (records.length ? uniqKey(records[records.length-1]) : "");
+    var changed = sig !== lastSig;
+    lastSig = sig;
+    lastSync = new Date();
+    setSync(true, "已同步 " + records.length + " 条 · " + pad(lastSync.getHours()) + ":" + pad(lastSync.getMinutes()) + ":" + pad(lastSync.getSeconds()), changed);
+    renderAll();
+  }).catch(function(err){
+    setSync(false, "本地服务未连接 · 使用当前数据");
+  }).then(function(){ loading = false; });
+}
+function setSync(ok, text, pulse){
+  var el = $("sync");
+  el.className = "sync" + (ok ? "" : " off");
+  $("syncText").textContent = text;
+  $("kvSync").textContent = lastSync ? timeText(lastSync.getTime()) : "—";
+}
+
+/* ================= 统计与预计用时 ================= */
+function buildStats(rows){
+  var edge = {}, dwell = {}, byStation = {}, byDir = { to_tongan: [], to_first: [] };
+  var allSeg = [], allDwell = [];
+  rows.forEach(function(r){
+    if (!byStation[r.from]) byStation[r.from] = [];
+    if (!byStation[r.to]) byStation[r.to] = [];
+    byStation[r.from].push(r);
+    if (r.to !== r.from) byStation[r.to].push(r);
+    if (r.type === "区间运行" && r.dir){
+      var k = r.dir + "|" + r.from + "|" + r.to;
+      if (!edge[k]) edge[k] = [];
+      edge[k].push(r);
+      if (UP.indexOf(r.to) - UP.indexOf(r.from) === (r.dir === "to_tongan" ? 1 : -1)){
+        byDir[r.dir].push(r.sec); allSeg.push(r.sec);
+      }
+    } else if (r.type === "站台停留" && r.dir){
+      var dk = r.dir + "|" + r.from;
+      if (!dwell[dk]) dwell[dk] = [];
+      dwell[dk].push(r);
+      allDwell.push(r.sec);
+    }
+  });
+  Object.keys(byStation).forEach(function(k){
+    byStation[k].sort(function(a,b){ return (b.date || "").localeCompare(a.date || ""); });
+  });
+  return { edge: edge, dwell: dwell, byStation: byStation,
+           dirAvg: { to_tongan: mean(byDir.to_tongan), to_first: mean(byDir.to_first) },
+           globalSeg: mean(allSeg), globalDwell: mean(allDwell) };
+}
+function estEdge(dir, from, to){
+  var s = stats || buildStats([]);
+  var rev = dir === "to_tongan" ? "to_first" : "to_tongan";
+  var direct = s.edge[dir + "|" + from + "|" + to] || [];
+  var reverse = s.edge[rev + "|" + to + "|" + from] || [];
+  var source, rows;
+  if (direct.length){ source = "实测"; rows = direct; }
+  else if (reverse.length){ source = "反向推算"; rows = reverse; }
+  else {
+    var avg = s.dirAvg[dir] != null ? s.dirAvg[dir] : s.globalSeg;
+    return { sec: avg != null ? avg : 90, source: avg != null ? (s.dirAvg[dir] != null ? "方向均估" : "全线均估") : "默认估计",
+             samples: 0, rows: [], min: null, max: null };
+  }
+  var vals = rows.map(function(r){ return r.sec; });
+  return { sec: mean(vals), source: source, samples: rows.length, rows: rows,
+           min: Math.min.apply(null, vals), max: Math.max.apply(null, vals) };
+}
+function estDwell(dir, station){
+  var s = stats || buildStats([]);
+  var rows = s.dwell[dir + "|" + station] || [];
+  if (rows.length){
+    var vals = rows.map(function(r){ return r.sec; });
+    return { sec: mean(vals), source: "实测", samples: rows.length, rows: rows,
+             min: Math.min.apply(null, vals), max: Math.max.apply(null, vals) };
+  }
+  var avg = s.globalDwell != null ? s.globalDwell : 15;
+  return { sec: avg, source: s.globalDwell != null ? "全线均估" : "默认估计", samples: 0, rows: [] };
+}
+/* 计算从 startIdx 起，到达每个站的累计用时（累计不含该站自身的开关门时间） */
+function computePlan(dir, startIdx){
+  var order = stations(dir), n = order.length;
+  var from = startIdx == null ? 0 : startIdx;
+  var segs = [], dwells = [], arrive = [];
+  var acc = 0;
+  for (var i = 0; i < n - 1; i++){
+    segs.push(estEdge(dir, order[i], order[i+1]));
+  }
+  for (var j = 0; j < n; j++) dwells.push(estDwell(dir, order[j]));
+  for (var k = from; k < n; k++){
+    if (k > from) acc += segs[k-1].sec + dwells[k-1].sec;
+    arrive.push({ idx: k, name: order[k], cum: acc, dwell: dwells[k], seg: k < n - 1 ? segs[k] : null,
+                  segSum: k > from ? acc - (dwells[k-1] ? dwells[k-1].sec : 0) : 0 });
+  }
+  return { order: order, segs: segs, dwells: dwells, arrive: arrive,
+           total: arrive.length ? arrive[arrive.length-1].cum : 0, from: from };
+}
+
+/* ================= 线路图 SVG ================= */
+var GEO = (function(){
+  var x0 = 92, gap = 132, y = [132, 340, 548];
+  var right = x0 + 11 * gap, left = right - 10 * gap;
+  var rows = [[0,11],[12,22],[23,33]], pos = {};
+  rows.forEach(function(r, ri){
+    for (var j = 0; j < r[1] - r[0] + 1; j++){
+      var idx = r[0] + j;
+      var x = ri === 0 ? x0 + j*gap : (ri === 1 ? right - j*gap : left + j*gap);
+      pos[idx] = { x: x, y: y[ri], row: ri };
+    }
+  });
+  return { pos: pos };
+})();
+function svgEl(tag, attrs, parent){
+  var e = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  Object.keys(attrs || {}).forEach(function(k){ e.setAttribute(k, attrs[k]); });
+  if (parent) parent.appendChild(e);
+  return e;
+}
+function labelLines(name){
+  if (name.length <= 6) return [name];
+  var bp = -1;
+  for (var i = 2; i < name.length - 1; i++){
+    if (name[i] === "(" || name[i] === "（") bp = i;
+  }
+  var cut = bp > 2 && bp < name.length - 2 ? bp : Math.ceil(name.length / 2);
+  return [name.slice(0, cut), name.slice(cut)];
+}
+function pathStep(d, a, b){
+  if (a.y === b.y || a.x === b.x) return d + " L " + b.x + " " + b.y;
+  var r = 34, dirY = b.y > a.y ? 1 : -1;
+  return d + " L " + a.x + " " + (a.y + dirY*(48-r)) +
+         " Q " + a.x + " " + b.y + " " + (a.x + (b.x > a.x ? r : -r)) + " " + b.y +
+         " L " + b.x + " " + b.y;
+}
+function buildPath(fromIdx, toIdx){
+  var d = "M " + GEO.pos[fromIdx].x + " " + GEO.pos[fromIdx].y;
+  for (var i = fromIdx + 1; i <= toIdx; i++) d = pathStep(d, GEO.pos[i-1], GEO.pos[i]);
+  return d;
+}
+function renderMap(){
+  var svg = $("map");
+  svg.textContent = "";
+  var dir = state.dir, order = stations(dir);
+  var startIdx = state.selected == null ? 0 : orderIdx(dir, state.selected);
+  var plan = computePlan(dir, startIdx);
+  var selActive = state.selected != null;
+
+  /* 全线底轨 */
+  var full = buildPath(0, UP.length - 1);
+  svgEl("path", { d: full, class: "track-glow" }, svg);
+  svgEl("path", { d: full, class: selActive ? "track-dim" : "track" }, svg);
+  /* 从出发站到终点的亮轨 */
+  var liveUp = selActive ? upIdxOf(dir, startIdx) : 0;
+  var liveEndUp = dir === "to_tongan" ? UP.length - 1 : 0;
+  var live = buildPath(Math.min(liveUp, liveEndUp), Math.max(liveUp, liveEndUp));
+  svgEl("path", { d: live, class: "track-live", opacity: selActive ? "1" : ".35" }, svg);
+
+  /* 岛内 / 岛外 分区底色：分界线在 T4候机楼(18) 与 凤林(19) 之间 */
+  var cut = (GEO.pos[18].x + GEO.pos[19].x) / 2;
+  svgEl("rect", { x: 44, y: 16, width: 1552, height: 194, rx: 12, class: "zone-in" }, svg);
+  svgEl("rect", { x: cut + 14, y: 224, width: 1596 - cut - 14, height: 196, rx: 12, class: "zone-in" }, svg);
+  svgEl("rect", { x: 44, y: 224, width: cut - 58, height: 196, rx: 12, class: "zone-out" }, svg);
+  svgEl("rect", { x: 44, y: 430, width: 1552, height: 196, rx: 12, class: "zone-out" }, svg);
+
+  /* 分界虚线与标记 */
+  svgEl("line", { x1: cut, y1: 224, x2: cut, y2: 420, class: "divider" }, svg);
+  svgEl("polygon", { points: (cut - 5) + ",220 " + (cut + 5) + ",220 " + cut + ",228", class: "divider-cap" }, svg);
+  svgEl("polygon", { points: (cut - 5) + ",424 " + (cut + 5) + ",424 " + cut + ",416", class: "divider-cap" }, svg);
+  var dtag = svgEl("text", { x: cut, y: 268, class: "divider-tag" }, svg);
+  dtag.textContent = "岛内 / 岛外分界";
+
+  /* 区段标签 */
+  [
+    { x: 92, y: 40, text: "01 · 岛内段 · 第一码头 → 东芳山庄", cls: "rowtag" },
+    { x: 92, y: 248, text: "02 · 岛外段 · 凤林 → 东亭", cls: "rowtag out" },
+    { x: 1596, y: 248, text: "02 · 岛内段（续） · 蔡塘 → T4候机楼", cls: "rowtag", anchor: "end" },
+    { x: 92, y: 456, text: "03 · 岛外段（续） · 美峰 → 同安枢纽站", cls: "rowtag out" }
+  ].forEach(function(t){
+    var attrs = { x: t.x, y: t.y, class: t.cls };
+    if (t.anchor) attrs["text-anchor"] = t.anchor;
+    var el = svgEl("text", attrs, svg);
+    el.textContent = t.text;
+  });
+
+  var arriveMap = {};
+  plan.arrive.forEach(function(a){ arriveMap[a.idx] = a; });
+
+  /* 1) 站间横线上的区间运行时间（只在出发站及之后显示） */
+  for (var i = startIdx; i < order.length - 1; i++){
+    var ua = upIdxOf(dir, i), ub = upIdxOf(dir, i+1);
+    var a = GEO.pos[ua], b = GEO.pos[ub];
+    var mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+    var e = plan.segs[i];
+    var cls = "seg";
+    if (e.source === "反向推算") cls += " rev";
+    else if (e.samples === 0) cls += " avg";
+    var isCross = (ua === 18 && ub === 19) || (ua === 19 && ub === 18);
+    if (isCross) cls += " cross";
+    var g = svgEl("g", { class: cls }, svg);
+    svgEl("rect", { x: mx - 27, y: my - 11, width: 54, height: 22, rx: 11, class: "pill" }, g);
+    var txt = svgEl("text", { x: mx, y: my + 0.5, class: "txt" }, g);
+    txt.textContent = fmtMMSS(e.sec);
+    bindSegTip(g, order[i], order[i+1], e, isCross);
+  }
+
+  /* 2) 站点圆圈：圆内为累计到达用时，圆圈上方为开关门用时 */
+  UP.forEach(function(name, upIdx){
+    var p = GEO.pos[upIdx];
+    var oi = dir === "to_tongan" ? upIdx : UP.length - 1 - upIdx;
+    var isPre = selActive && oi < startIdx;
+    var isSel = selActive && oi === startIdx;
+    var item = arriveMap[oi];
+    var cls = "node" + (isPre ? " pre" : "") + (isSel ? " selected" : "");
+    var g = svgEl("g", { class: cls, "data-idx": upIdx, tabindex: "0", role: "button" }, svg);
+
+    if (isPre){
+      svgEl("circle", { cx: p.x, cy: p.y, r: 26, class: "ring" }, g);
+      svgEl("circle", { cx: p.x, cy: p.y, r: 4, class: "dot" }, g);
+    } else {
+      svgEl("circle", { cx: p.x, cy: p.y, r: 26, class: "ring" }, g);
+      svgEl("circle", { cx: p.x, cy: p.y, r: 30, class: "ring2" }, g);
+      var t = svgEl("text", { x: p.x, y: p.y + 0.5, class: "time" }, g);
+      t.textContent = fmtMMSS(item.cum);
+    }
+    svgEl("circle", { cx: p.x, cy: p.y, r: 35, class: "hit" }, g);
+
+    var lines = labelLines(name);
+    var ly = p.y + 48;
+    lines.forEach(function(line, li){
+      var t = svgEl("text", { x: p.x, y: ly + li*15, class: "label" }, g);
+      t.textContent = line;
+    });
+
+    if (!isPre){
+      if (isSel){
+        var sb = svgEl("text", { x: p.x, y: p.y - 68, class: "startbadge" }, g);
+        sb.textContent = "出发站";
+      }
+      /* 圆圈上方的开关门用时 */
+      var dg = svgEl("g", { class: "dwell" }, svg);
+      svgEl("rect", { x: p.x - 41, y: p.y - 56, width: 82, height: 18, rx: 9, class: "pill" }, dg);
+      var dt = svgEl("text", { x: p.x, y: p.y - 47, class: "txt" }, dg);
+      dt.textContent = "开关门 " + fmtMMSS(item.dwell.sec);
+      bindDwellTip(dg, name, item.dwell);
+    }
+
+    g.addEventListener("mouseenter", function(ev){ showArrivalTip(item, ev); });
+    g.addEventListener("mousemove", moveTip);
+    g.addEventListener("mouseleave", hideTip);
+    g.addEventListener("click", function(){ selectStation(upIdx); });
+    g.addEventListener("keydown", function(ev){ if (ev.key === "Enter" || ev.key === " "){ ev.preventDefault(); selectStation(upIdx); } });
+  });
+}
+
+/* ================= 悬浮详情（所有时间都可悬停） ================= */
+function recLines(rows, limit){
+  if (!rows || !rows.length) return '<div class="rec"><span style="color:#728199">暂无实采记录</span></div>';
+  var html = "";
+  rows.slice(0, limit || 10).forEach(function(r){
+    var desc = r.type === "站台停留" ? "站台停留" : (r.from + " → " + r.to);
+    html += '<div class="rec"><span class="rdate">' + dateText(r.date) + '：' + fmtCN(r.sec) + '</span>' +
+            '<span class="rdesc">' + esc(desc) + '</span></div>';
+  });
+  if (rows.length > (limit || 10)) html += '<div class="more">另有 ' + (rows.length - (limit || 10)) + ' 条记录…</div>';
+  return html;
+}
+function showArrivalTip(item, ev){
+  var s = stats || buildStats([]);
+  var rows = s.byStation[item.name] || [];
+  var segRows = rows.filter(function(r){ return r.type === "区间运行" && r.to === item.name; });
+  var html = '<div class="tname">' + esc(item.name) + ' · 站圆圈（累计到达用时）</div>';
+  html += '<div class="tsub">' + DIR_NAME[state.dir] + (state.selected != null ? ' · 从 ' + esc(stations(state.dir)[orderIdx(state.dir, state.selected)]) + ' 出发' : ' · 从起点出发') + '</div>';
+  html += '<div class="tstat">累计预计 ' + fmtCN(item.cum) + ' · 预计到达 ' + clockText(Date.now() + item.cum*1000) +
+          '<br>＝ 区间运行合计 ' + fmtShort(item.segSum) + ' ＋ 中途开关门合计 ' + fmtShort(item.cum - item.segSum) + '</div>';
+  html += '<div class="tlist"><div class="tstat" style="background:#0d1520;border-color:#263449;color:#b7c6db;margin-bottom:4px">到达该站的实采区间用时</div>';
+  html += recLines(segRows, 8) + '</div>';
+  showTipHTML(html, ev);
+}
+function bindDwellTip(g, name, d){
+  g.addEventListener("mouseenter", function(ev){
+    var html = '<div class="tname">' + esc(name) + ' · 开关门 / 站台停留用时</div>';
+    html += '<div class="tsub">' + DIR_NAME[state.dir] + ' · 圆圈上方标签</div>';
+    html += '<div class="tstat">预计 ' + fmtCN(d.sec) + ' · 来源：' + d.source +
+            (d.samples ? '（' + d.samples + ' 次实测，' + fmtMMSS(d.min) + ' ~ ' + fmtMMSS(d.max) + '）' : '（暂无本站实测，按全线均值估计）') + '</div>';
+    html += '<div class="tlist">' + recLines(d.rows, 10) + '</div>';
+    showTipHTML(html, ev);
+  });
+  g.addEventListener("mousemove", moveTip);
+  g.addEventListener("mouseleave", hideTip);
+}
+function bindSegTip(g, from, to, e, isCross){
+  g.addEventListener("mouseenter", function(ev){
+    var html = '<div class="tname">' + esc(from) + ' → ' + esc(to) + ' · 区间运行用时</div>';
+    html += '<div class="tsub">' + DIR_NAME[state.dir] + ' · 站间横线标签' +
+            (isCross ? ' · <span style="color:#4fd1e8;font-weight:700">岛内 / 岛外 分界（跨海区间）</span>' : '') + '</div>';
+    html += '<div class="tstat">预计 ' + fmtCN(e.sec) + ' · 来源：' + e.source +
+            (e.samples ? '（' + e.samples + ' 次实测，' + fmtMMSS(e.min) + ' ~ ' + fmtMMSS(e.max) + '）' : '（暂无同区间实测）') + '</div>';
+    html += '<div class="tlist">' + recLines(e.rows, 10) + '</div>';
+    showTipHTML(html, ev);
+  });
+  g.addEventListener("mousemove", moveTip);
+  g.addEventListener("mouseleave", hideTip);
+}
+function showTipHTML(html, ev){
+  $("tip").innerHTML = html;
+  $("tip").style.display = "block";
+  moveTip(ev);
+}
+function moveTip(ev){
+  var tip = $("tip");
+  var w = tip.offsetWidth || 300, h = tip.offsetHeight || 180;
+  var x = ev.clientX + 16, y = ev.clientY + 14;
+  if (x + w > window.innerWidth - 10) x = ev.clientX - w - 16;
+  if (y + h > window.innerHeight - 10) y = ev.clientY - h - 14;
+  tip.style.left = Math.max(8, x) + "px";
+  tip.style.top = Math.max(8, y) + "px";
+}
+function hideTip(){ $("tip").style.display = "none"; }
+function esc(s){
+  return String(s == null ? "" : s).replace(/[&<>"]/g, function(c){
+    return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c];
+  });
+}
+
+/* ================= 面板与列表 ================= */
+function renderPanel(){
+  var dir = state.dir, order = stations(dir);
+  var startIdx = state.selected == null ? 0 : orderIdx(dir, state.selected);
+  var plan = computePlan(dir, startIdx);
+  $("sampleBadge").textContent = records.length + " 条";
+  $("kvDir").textContent = DIR_NAME[dir];
+  $("kvSource").textContent = records.length ? ("实采 CSV · " + Object.keys(stats.byStation).length + " 个站点") : "等待数据";
+  var total = plan.total;
+  var stops = order.length - 1 - startIdx;
+
+  if (state.selected == null){
+    $("selName").textContent = "未选择出发站";
+    $("selSub").textContent = "点击线路图上的任意站点，即可从该站计算到达后续各站的用时";
+    $("totalTime").innerHTML = fmtShort(total) + '<small>全线预计</small>';
+    $("kvStops").textContent = stops + " 站（全线）";
+    $("kvArrive").textContent = clockText(Date.now() + total * 1000);
+    $("listTitle").textContent = "预计到站用时 · 全线概览（从 " + order[0] + " 起）";
+    $("ledTitle").textContent = "快2线 · " + DIR_NAME[dir] + " · 全线概览";
+  } else {
+    var name = order[startIdx], last = order[order.length - 1];
+    $("selName").textContent = name;
+    $("selSub").textContent = "从该站出发 · 开往 " + last + (stops === 0 ? "（终点站，无后续区间）" : "");
+    $("totalTime").innerHTML = (stops === 0 ? "终点站" : fmtShort(total)) + '<small>' + (stops === 0 ? "" : "预计到达 " + last) + "</small>";
+    $("kvStops").textContent = stops + " 站";
+    $("kvArrive").textContent = stops === 0 ? "—" : clockText(Date.now() + total * 1000);
+    $("listTitle").textContent = "从「" + name + "」出发 · 后续各站预计到达用时";
+    $("ledTitle").textContent = "快2线 · " + DIR_NAME[dir] + " · 起点 " + name;
+  }
+
+  var body = $("rows");
+  body.textContent = "";
+  plan.arrive.forEach(function(item){
+    var tr = document.createElement("tr");
+    if (item.idx === startIdx && state.selected != null) tr.className = "from";
+    var sRows = (stats && stats.byStation[item.name]) || [];
+    var cells = [
+      pad(upIdxOf(dir, item.idx) + 1),
+      item.name,
+      item.idx === startIdx && state.selected != null ? "出发站 00:00" : fmtMMSS(item.cum),
+      clockText(Date.now() + item.cum * 1000),
+      "开关门 " + fmtMMSS(item.dwell.sec),
+      item.seg ? fmtMMSS(item.seg.sec) : "—",
+      sRows.length + " 条"
+    ];
+    cells.forEach(function(c, ci){
+      var td = document.createElement("td");
+      td.textContent = c;
+      if (ci === 1){
+        var up = upIdxOf(dir, item.idx);
+        var badge = document.createElement("span");
+        badge.className = "zone-badge " + (up <= 18 ? "in" : "out");
+        badge.textContent = up <= 18 ? "岛内" : "岛外";
+        td.appendChild(badge);
+      }
+      if (ci === 2) td.className = "eta";
+      else if (ci === 3) td.className = "clock";
+      else if (ci === 4) td.className = "dwellc";
+      else if (ci === 5 || ci === 6) td.className = "small";
+      tr.appendChild(td);
+    });
+    tr.addEventListener("click", function(){ selectStation(upIdxOf(dir, item.idx)); });
+    body.appendChild(tr);
+  });
+}
+function selectStation(idx){
+  state.selected = (state.selected === idx) ? null : idx;
+  hideTip();
+  renderAll();
+}
+function renderAll(){ renderMap(); renderPanel(); }
+
+/* ================= CSV 导入与事件 ================= */
+function parseCSV(text){
+  text = text.replace(/^\ufeff/, "");
+  var rows = [], row = [], field = "", inQ = false;
+  for (var i = 0; i < text.length; i++){
+    var c = text[i];
+    if (inQ){
+      if (c === '"' && text[i+1] === '"'){ field += '"'; i++; }
+      else if (c === '"') inQ = false;
+      else field += c;
+    } else {
+      if (c === '"') inQ = true;
+      else if (c === ","){ row.push(field); field = ""; }
+      else if (c === "\r"){ /* skip */ }
+      else if (c === "\n"){ row.push(field); rows.push(row); row = []; field = ""; }
+      else field += c;
+    }
+  }
+  if (field !== "" || row.length){ row.push(field); rows.push(row); }
+  if (!rows.length) return [];
+  var head = rows[0].map(function(h){ return h.trim(); }), out = [];
+  for (var r = 1; r < rows.length; r++){
+    if (!rows[r].some(function(x){ return x && x.trim(); })) continue;
+    var obj = {};
+    head.forEach(function(h, j){ obj[h] = (rows[r][j] || "").trim(); });
+    out.push(obj);
+  }
+  return out;
+}
+function importCSV(file){
+  var reader = new FileReader();
+  reader.onload = function(){
+    var rows = parseCSV(String(reader.result || ""));
+    var fresh = [], have = {};
+    records.forEach(function(r){ have[uniqKey(r)] = 1; });
+    rows.forEach(function(row){
+      var n = normalize(row);
+      if (n && !have[uniqKey(n)]){ have[uniqKey(n)] = 1; fresh.push(n); }
+    });
+    if (!fresh.length){ setSync(true, "CSV 中没有新记录"); return; }
+    var payloads = fresh.map(function(n){
+      return { properties: {
+        "批次": { text: n.batch }, "序号": { number: n.seq }, "类型": { text: n.type },
+        "方向": { text: DIR_NAME[n.dir] || "" }, "起始站": { text: n.from }, "目标站": { text: n.to },
+        "开始时间": { text: n.start }, "结束时间": { text: n.end },
+        "时长秒": { number: round1(n.sec) }, "时长": { text: n.dur }
+      } };
+    });
+    var base = apiBase();
+    Promise.all(payloads.map(function(p){
+      return fetch(base + "/api/records", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(p)
+      }).then(function(r){ if (!r.ok) throw new Error("HTTP " + r.status); });
+    })).then(function(){
+      setSync(true, "已导入并写入 " + fresh.length + " 条");
+      syncData();
+    }).catch(function(){
+      overlay = overlay.concat(rows);
+      setSync(false, "已载入 " + fresh.length + " 条到展示板（未写入文件）");
+      syncData();
+    });
+  };
+  reader.readAsText(file, "utf-8");
+}
+$("dirSeg").addEventListener("click", function(e){
+  var b = e.target.closest ? e.target.closest("button[data-dir]") : null;
+  if (!b) return;
+  state.dir = b.getAttribute("data-dir");
+  var btns = $("dirSeg").getElementsByTagName("button");
+  for (var i=0;i<btns.length;i++) btns[i].className = btns[i] === b ? "on" : "";
+  hideTip(); renderAll();
+});
+$("clearBtn").addEventListener("click", function(){ state.selected = null; renderAll(); });
+$("refreshBtn").addEventListener("click", syncData);
+$("importBtn").addEventListener("click", function(){ $("csvFile").click(); });
+$("csvFile").addEventListener("change", function(e){
+  if (e.target.files && e.target.files[0]) importCSV(e.target.files[0]);
+  e.target.value = "";
+});
+$("autoBtn").addEventListener("click", function(){
+  state.auto = !state.auto;
+  $("autoBtn").className = "btn" + (state.auto ? " on" : "");
+  $("autoBtn").textContent = "实时同步 " + (state.auto ? "开" : "关");
+});
+$("collectBtn").addEventListener("click", function(){ window.open(apiBase() + "/", "_blank"); });
+document.addEventListener("visibilitychange", function(){ if (!document.hidden && state.auto) syncData(); });
+
+/* ================= 启动 ================= */
+function tickClock(){ $("clock").textContent = clockText(Date.now()); }
+tickClock();
+setInterval(tickClock, 1000);
+setInterval(function(){ if (state.auto) syncData(); }, 3000);
+syncData();
+</script>
+</body>
+</html>
